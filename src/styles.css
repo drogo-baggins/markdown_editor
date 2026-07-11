@@ -413,6 +413,7 @@ body {
 .preview-body a {
   color: var(--accent);
   text-decoration: none;
+  cursor: pointer;
 }
 
 .ProseMirror a:hover,
@@ -618,6 +619,11 @@ body {
   padding: 16px;
   margin: 0.8em 0;
   overflow-x: auto;
+  cursor: default;
+}
+
+.mermaid-block:hover .mermaid-edit-btn {
+  opacity: 1;
 }
 
 .mermaid-block .mermaid-diagram {
@@ -632,24 +638,25 @@ body {
   height: auto;
 }
 
-.mermaid-block .mermaid-source {
-  display: none;
-  width: 100%;
-  min-height: 120px;
-  margin-top: 12px;
-  padding: 10px;
+.mermaid-edit-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0;
+  transition: opacity 0.15s;
+  padding: 4px 10px;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: var(--bg-elevated);
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.5;
-  resize: vertical;
+  color: var(--text-soft);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12px;
 }
 
-.mermaid-block.is-editing .mermaid-source {
-  display: block;
+.mermaid-edit-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .mermaid-block .mermaid-error {
@@ -657,11 +664,70 @@ body {
   font-family: var(--font-mono);
   font-size: 13px;
   padding: 8px;
+  line-height: 1.5;
+}
+
+.mermaid-error-hint {
+  color: var(--text-muted);
+  font-size: 12px;
 }
 
 .mermaid-block .mermaid-empty {
   color: var(--text-muted);
   font-style: italic;
+}
+
+/* ---------- Mermaid 編集モーダル ---------- */
+
+.mermaid-editor-dialog {
+  width: 720px;
+  max-width: 92vw;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.mermaid-modal-preview {
+  min-height: 120px;
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  padding: 12px;
+  margin-bottom: 10px;
+  text-align: center;
+}
+
+.mermaid-modal-preview svg {
+  max-width: 100%;
+  height: auto;
+}
+
+.mermaid-modal-textarea {
+  width: 100%;
+  min-height: 180px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+  margin-bottom: 6px;
+}
+
+.mermaid-modal-textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.mermaid-modal-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-bottom: 12px;
 }
 
 /* Mathematics (KaTeX) rendered blocks */
@@ -820,6 +886,12 @@ body {
   color: var(--text);
 }
 
+.search-btn.toggle.is-on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 /* Preview Mermaid + math blocks */
 
 .mermaid-preview {
@@ -942,6 +1014,26 @@ body {
   filter: brightness(1.1);
 }
 
+/* ---------- 確認・プロンプトダイアログ ---------- */
+
+.confirm-dialog {
+  width: 380px;
+  max-width: 90vw;
+}
+
+.confirm-body {
+  font-size: 14px;
+  color: var(--text);
+  line-height: 1.6;
+  margin-bottom: 16px;
+  white-space: pre-wrap;
+}
+
+.prompt-input {
+  width: 100%;
+  margin-bottom: 16px;
+}
+
 /* ---------- Dropdown menu (recent files) ---------- */
 
 .dropdown-menu {
@@ -979,6 +1071,56 @@ body {
 
 .dropdown-item:hover {
   background: var(--bg-soft);
+}
+
+/* ---------- 表のコンテキストメニュー ---------- */
+
+.context-menu {
+  position: fixed;
+  z-index: 180;
+  min-width: 180px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  padding: 4px;
+}
+
+.context-menu[hidden] {
+  display: none;
+}
+
+.context-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 12px;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: var(--text);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.context-item:hover:not(:disabled) {
+  background: var(--bg-soft);
+}
+
+.context-item.is-danger {
+  color: var(--danger);
+}
+
+.context-item:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.context-sep {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 0;
 }
 
 /* Code block highlight (lowlight) */

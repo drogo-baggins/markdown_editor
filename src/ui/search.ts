@@ -1,51 +1,68 @@
 /**
- * Find-and-replace bar.
+ * 検索・置換バー。
  *
- * A small floating panel that searches the editor document and supports
- * replace/replace-all. Uses ProseMirror's TextSelection for precise matching.
- * Toggled with Ctrl+F (wired in main.ts).
+ * 設計の要点：
+ * - 検索中は編集枠にフォーカスを移さない（`editor.view.focus()` を呼ばない）。
+ *   これにより入力フィールドからフォーカスが外れる問題を防ぐ。
+ * - 一致は選択ハイライトで示し、画面スクロールで追従する。
+ * - 機能: 大文字小文字の区別、正規表現、前へ/次へ、置換/すべて置換。
+ *   ※「選択範囲のみ」は ProseMirror の動的範囲制約が複雑なため今回は見送り。
  */
 
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
+
+interface Match {
+  from: number;
+  to: number;
+}
 
 export class SearchBar {
   private bar: HTMLDivElement;
   private findInput: HTMLInputElement;
   private replaceInput: HTMLInputElement;
   private matchCount: HTMLSpanElement;
-  private decorations: number[] = [];
+  private caseSensitiveBtn: HTMLButtonElement;
+  private regexBtn: HTMLButtonElement;
+  private matches: Match[] = [];
   private current = -1;
 
-  constructor(
-    private readonly editor: Editor,
-  ) {
+  private caseSensitive = false;
+  private useRegex = false;
+
+  constructor(private readonly editor: Editor) {
     this.bar = document.createElement("div");
     this.bar.className = "search-bar";
     this.bar.hidden = true;
 
     this.findInput = document.createElement("input");
     this.findInput.type = "search";
-    this.findInput.placeholder = "Find";
+    this.findInput.placeholder = "検索";
     this.findInput.className = "search-input";
     this.findInput.spellcheck = false;
 
-    this.replaceInput = document.createElement("input");
-    this.replaceInput.type = "text";
-    this.replaceInput.placeholder = "Replace";
-    this.replaceInput.className = "search-input";
-    this.replaceInput.spellcheck = false;
+    this.caseSensitiveBtn = this.toggleButton("Aa", "大文字と小文字を区別");
+    this.regexBtn = this.toggleButton(".*", "正規表現");
 
     this.matchCount = document.createElement("span");
     this.matchCount.className = "search-count";
 
-    const replaceBtn = this.button("Replace", () => this.replaceCurrent());
-    const replaceAllBtn = this.button("All", () => this.replaceAll());
-    const closeBtn = this.button("✕", () => this.close());
+    const prevBtn = this.button("▲", "前へ", () => this.goto(this.current - 1));
+    const nextBtn = this.button("▼", "次へ", () => this.goto(this.current + 1));
+    const closeBtn = this.button("✕", "閉じる", () => this.close());
 
     const row1 = document.createElement("div");
     row1.className = "search-row";
-    row1.append(this.findInput, this.matchCount, closeBtn);
+    row1.append(this.findInput, this.caseSensitiveBtn, this.regexBtn, prevBtn, nextBtn, this.matchCount, closeBtn);
+
+    this.replaceInput = document.createElement("input");
+    this.replaceInput.type = "text";
+    this.replaceInput.placeholder = "置換";
+    this.replaceInput.className = "search-input";
+    this.replaceInput.spellcheck = false;
+
+    const replaceBtn = this.button("置換", "現在の一致を置換", () => this.replaceCurrent());
+    const replaceAllBtn = this.button("全て", "すべて置換", () => this.replaceAll());
 
     const row2 = document.createElement("div");
     row2.className = "search-row";
@@ -54,35 +71,55 @@ export class SearchBar {
     this.bar.append(row1, row2);
     document.body.appendChild(this.bar);
 
+    // 入力・設定変更で再検索（フォーカスは保持）。
     this.findInput.addEventListener("input", () => this.runSearch());
-    this.findInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        if (e.shiftKey) this.goto(this.current - 1);
-        else this.goto(this.current + 1);
-      } else if (e.key === "Escape") {
-        this.close();
-      }
+    this.caseSensitiveBtn.addEventListener("click", () => {
+      this.caseSensitive = !this.caseSensitive;
+      this.caseSensitiveBtn.classList.toggle("is-on", this.caseSensitive);
+      this.runSearch();
     });
-    this.replaceInput.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") this.close();
+    this.regexBtn.addEventListener("click", () => {
+      this.useRegex = !this.useRegex;
+      this.regexBtn.classList.toggle("is-on", this.useRegex);
+      this.runSearch();
     });
+    this.findInput.addEventListener("keydown", (e) => this.onKey(e));
+    this.replaceInput.addEventListener("keydown", (e) => this.onKey(e));
   }
 
-  private button(label: string, onClick: () => void): HTMLButtonElement {
+  private onKey(e: KeyboardEvent): void {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      this.goto(e.shiftKey ? this.current - 1 : this.current + 1);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      this.close();
+    }
+  }
+
+  private button(label: string, title: string, onClick: () => void): HTMLButtonElement {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "search-btn";
     btn.textContent = label;
+    btn.title = title;
     btn.addEventListener("click", onClick);
     return btn;
   }
 
-  /** Show the bar, focus the find field and run an initial search. */
+  private toggleButton(label: string, title: string): HTMLButtonElement {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "search-btn toggle";
+    btn.textContent = label;
+    btn.title = title;
+    return btn;
+  }
+
+  /** バーを表示し、検索フィールドにフォーカスを当てる。 */
   open(): void {
     this.bar.hidden = false;
-    const selected = this.editor.state.selection;
-    const { from, to } = selected;
+    const { from, to } = this.editor.state.selection;
     if (to > from) {
       this.findInput.value = this.editor.state.doc.textBetween(from, to, " ");
     }
@@ -93,96 +130,129 @@ export class SearchBar {
 
   close(): void {
     this.bar.hidden = true;
-    this.decorations = [];
+    this.matches = [];
     this.current = -1;
+    // 閉じるときだけ編集枠へフォーカスを戻す。
     this.editor.commands.focus();
   }
 
-  /** Run a fresh search and jump to the first match. */
+  /** 再検索し、最初の一致へ移動する。フォーカスは移動しない。 */
   private runSearch(): void {
     const query = this.findInput.value;
     if (!query) {
-      this.decorations = [];
+      this.matches = [];
       this.current = -1;
-      this.matchCount.textContent = "";
+      this.updateCount();
       return;
     }
-    this.decorations = this.findAll(query);
-    this.current = this.decorations.length > 0 ? 0 : -1;
+    try {
+      this.matches = this.findAll(query);
+    } catch {
+      // 不正な正規表現など。
+      this.matches = [];
+      this.current = -1;
+      this.updateCount();
+      return;
+    }
+    this.current = this.matches.length > 0 ? 0 : -1;
     this.updateCount();
     if (this.current >= 0) this.selectMatch(this.current);
   }
 
-  private findAll(query: string): number[] {
-    const positions: number[] = [];
-    const text = this.editor.state.doc.textBetween(0, this.editor.state.doc.content.size, "\n");
-    // Collect by scanning the flat text then mapping back is fragile for block
-    // boundaries; instead scan nodes directly.
-    let idx = 0;
+  /** クエリに一致する位置を全て収集する。 */
+  private findAll(query: string): Match[] {
+    const results: Match[] = [];
+    const tester = this.buildTester(query);
+    if (!tester) return results;
+
     this.editor.state.doc.descendants((node, pos) => {
-      if (!node.isText) return true;
-      const content = node.text ?? "";
-      let from = 0;
-      while (from <= content.length) {
-        const found = content.indexOf(query, from);
-        if (found === -1) break;
-        positions.push(pos + found);
-        from = found + query.length;
-        idx++;
+      if (!node.isText || !node.text) return false;
+      const text = node.text;
+      let index = 0;
+      while (index <= text.length) {
+        const m = tester(text, index);
+        if (!m) break;
+        if (m.end === m.start) break; // 空一致は無限ループ防止
+        results.push({ from: pos + m.start, to: pos + m.end });
+        index = m.end;
       }
       return false;
     });
-    void text;
-    return positions;
+    return results;
+  }
+
+  /** クエリから一致判定関数を構築。正規表現エラー時は null。 */
+  private buildTester(query: string): ((text: string, from: number) => { start: number; end: number } | null) | null {
+    if (this.useRegex) {
+      let re: RegExp;
+      try {
+        re = new RegExp(query, this.caseSensitive ? "g" : "gi");
+      } catch {
+        return null;
+      }
+      return (text, from) => {
+        re.lastIndex = from;
+        const m = re.exec(text);
+        if (!m || m.index === undefined) return null;
+        return { start: m.index, end: m.index + m[0].length };
+      };
+    }
+    // 通常検索
+    const flags = this.caseSensitive ? "" : "i";
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(escaped, flags);
+    return (text, from) => {
+      const sub = text.slice(from);
+      const m = re.exec(sub);
+      if (!m || m.index === undefined) return null;
+      return { start: from + m.index, end: from + m.index + m[0].length };
+    };
   }
 
   private goto(index: number): void {
-    if (this.decorations.length === 0) return;
-    this.current = (index + this.decorations.length) % this.decorations.length;
+    if (this.matches.length === 0) return;
+    this.current = (index + this.matches.length) % this.matches.length;
     this.selectMatch(this.current);
     this.updateCount();
   }
 
+  /** 一致を選択ハイライトし、スクロールする。フォーカスは移動しない。 */
   private selectMatch(index: number): void {
-    const start = this.decorations[index];
-    const query = this.findInput.value;
-    const end = start + query.length;
+    const m = this.matches[index];
+    if (!m) return;
     const { tr } = this.editor.state;
-    tr.setSelection(TextSelection.create(this.editor.state.doc, start, end));
+    tr.setSelection(TextSelection.create(this.editor.state.doc, m.from, m.to));
+    // フォーカスを移さず、スクロールだけ行う。
+    tr.scrollIntoView();
     this.editor.view.dispatch(tr);
-    this.editor.view.focus();
   }
 
   private updateCount(): void {
-    if (this.decorations.length === 0) {
-      this.matchCount.textContent = "0/0";
+    if (this.matches.length === 0) {
+      this.matchCount.textContent = this.findInput.value ? "該当なし" : "";
     } else {
-      this.matchCount.textContent = `${this.current + 1}/${this.decorations.length}`;
+      this.matchCount.textContent = `${this.current + 1}/${this.matches.length}`;
     }
   }
 
   private replaceCurrent(): void {
     if (this.current < 0) return;
-    const query = this.findInput.value;
+    const m = this.matches[this.current];
     const replacement = this.replaceInput.value;
-    const start = this.decorations[this.current];
-    const end = start + query.length;
     const tr = this.editor.state.tr;
-    tr.insertText(replacement, start, end);
+    tr.insertText(replacement, m.from, m.to);
     this.editor.view.dispatch(tr);
-    // Re-search after the document changes.
     this.runSearch();
   }
 
   private replaceAll(): void {
-    const query = this.findInput.value;
     const replacement = this.replaceInput.value;
-    if (!query) return;
+    if (this.matches.length === 0) return;
     const tr = this.editor.state.tr;
-    // Replace from the end to keep earlier offsets valid.
-    const positions = [...this.decorations].reverse();
-    for (const start of positions) {
-      tr.insertText(replacement, start, start + query.length);
+    // 後ろから置換してオフセットを維持。
+    for (let i = this.matches.length - 1; i >= 0; i--) {
+      const m = this.matches[i];
+      tr.insertText(replacement, m.from, m.to);
     }
     this.editor.view.dispatch(tr);
     this.runSearch();

@@ -8,6 +8,7 @@
  */
 
 import type { Editor } from "@tiptap/core";
+import { promptDialog } from "../ui/confirm";
 
 interface ButtonSpec {
   /** Stable key used for the element id and icon title. */
@@ -16,8 +17,8 @@ interface ButtonSpec {
   label: string;
   /** Icon glyph (emoji used as lightweight icons for the MVP). */
   icon: string;
-  /** Run the command against the editor. */
-  run: (editor: Editor) => void;
+  /** Run the command against the editor. Tiptap commands return boolean. */
+  run: (editor: Editor) => void | Promise<void> | boolean;
   /** Whether the command applies to the current selection. */
   active?: (editor: Editor) => boolean;
   /** Whether the command can run at the current selection. */
@@ -81,11 +82,11 @@ const BLOCK_BUTTONS: ButtonSpec[] = [
 const INSERT_BUTTONS: ButtonSpec[] = [
   {
     key: "link",
-    label: "Insert link",
+    label: "リンクを挿入",
     icon: "🔗",
-    run: (e) => {
+    run: async (e) => {
       const previous = e.getAttributes("link").href as string | undefined;
-      const url = window.prompt("Link URL", previous ?? "https://");
+      const url = await promptDialog("リンクURLを入力", previous ?? "https://", "リンク挿入");
       if (url === null) return;
       if (url === "") {
         e.chain().focus().extendMarkRange("link").unsetLink().run();
@@ -97,10 +98,10 @@ const INSERT_BUTTONS: ButtonSpec[] = [
   },
   {
     key: "image",
-    label: "Insert image",
+    label: "画像を挿入",
     icon: "🖼",
-    run: (e) => {
-      const url = window.prompt("Image URL");
+    run: async (e) => {
+      const url = await promptDialog("画像URLを入力", "", "画像挿入");
       if (url) e.chain().focus().setImage({ src: url }).run();
     },
   },
@@ -115,7 +116,9 @@ function renderButton(spec: ButtonSpec, editor: Editor): HTMLButtonElement {
   btn.title = spec.label;
   btn.textContent = spec.icon;
   btn.dataset.key = spec.key;
-  btn.addEventListener("click", () => spec.run(editor));
+  btn.addEventListener("click", () => {
+    void Promise.resolve(spec.run(editor));
+  });
   return btn;
 }
 

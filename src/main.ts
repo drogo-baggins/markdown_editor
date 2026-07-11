@@ -19,6 +19,8 @@ import { TableToolbar } from "./toolbar/tableToolbar";
 import { Outline } from "./ui/outline";
 import { SearchBar } from "./ui/search";
 import { SettingsDialog } from "./ui/settings";
+import { confirmDialog } from "./ui/confirm";
+import { TableContextMenu } from "./ui/table-context";
 import { ModeManager } from "./modes/modeManager";
 import { DocStore } from "./io/docStore";
 import { loadSettings, saveSettings, renderMarkdown, exportHtml, pickHtmlPath } from "./ipc";
@@ -119,6 +121,27 @@ function assertEl(id: string): HTMLElement {
   return el;
 }
 
+/**
+ * メニューボタンにハンドラを紐付ける。
+ * クリックイベントを確実に捕捉し、ハンドラ内の例外をコンソールに出力する。
+ * async ハンドラの reject も握りつぶさないようラップする。
+ */
+function bindMenu(id: string, handler: () => Promise<void> | void): void {
+  const el = document.getElementById(id);
+  if (!el) {
+    console.warn(`Menu element #${id} not found`);
+    return;
+  }
+  el.addEventListener("click", () => {
+    Promise.resolve()
+      .then(() => handler())
+      .catch((err) => {
+        console.error(`Menu #${id} handler error:`, err);
+        void confirmDialog(`操作に失敗しました: ${err}`, "エラー");
+      });
+  });
+}
+
 /** Main bootstrap, run once the DOM is ready. */
 async function main(): Promise<void> {
   const wysiwygPane = assertEl("wysiwyg-pane");
@@ -157,6 +180,9 @@ async function main(): Promise<void> {
 
   const refreshToolbar = buildToolbar(toolbarEl, editor);
   const tableToolbar = new TableToolbar(editor);
+  // 表の右クリックメニュー（内部でイベントリスナを登録するため保持する）。
+  const tableContext = new TableContextMenu(editor);
+  void tableContext;
 
   const outlinePane = assertEl("outline-pane");
   const outline = new Outline(outlinePane, editor);
@@ -273,21 +299,26 @@ async function main(): Promise<void> {
   }
 
   // ---- File menu actions ----
+  // window.confirm/window.alert は Tauri の WebView で挙動が不安定なため、
+  // 自前のモーダル (confirmDialog / promptDialog) で代替する。
   async function confirmDiscardIfDirty(): Promise<boolean> {
     if (!docStore.current.dirty) return true;
-    return window.confirm(
-      "You have unsaved changes. Discard them and continue?",
-    );
+    return confirmDialog("未保存の変更があります。破棄して続行しますか？", "確認");
   }
 
-  assertEl("m-new").addEventListener("click", async () => {
+  async function notifyError(message: string): Promise<void> {
+    await confirmDialog(message, "エラー");
+  }
+
+  // メニューイベントが確実に発火するよう、クリックはラップして例外を捕捉する。
+  bindMenu("m-new", async () => {
     if (!(await confirmDiscardIfDirty())) return;
     setMarkdown(editor, "");
     docStore.reset();
     updateCounts();
   });
 
-  assertEl("m-open").addEventListener("click", async () => {
+  bindMenu("m-open", async () => {
     if (!(await confirmDiscardIfDirty())) return;
     try {
       const contents = await docStore.open();
@@ -300,27 +331,27 @@ async function main(): Promise<void> {
         }
       }
     } catch (err) {
-      window.alert(`Failed to open file: ${err}`);
+      await notifyError(`ファイルを開けませんでした: ${err}`);
     }
   });
 
-  assertEl("m-save").addEventListener("click", async () => {
+  bindMenu("m-save", async () => {
     try {
       await docStore.save(getMarkdown(editor));
     } catch (err) {
-      window.alert(`Failed to save: ${err}`);
+      await notifyError(`保存できませんでした: ${err}`);
     }
   });
 
-  assertEl("m-saveas").addEventListener("click", async () => {
+  bindMenu("m-saveas", async () => {
     try {
       await docStore.saveAs(getMarkdown(editor));
     } catch (err) {
-      window.alert(`Failed to save: ${err}`);
+      await notifyError(`保存できませんでした: ${err}`);
     }
   });
 
-  assertEl("m-export-html").addEventListener("click", async () => {
+  bindMenu("m-export-html", async () => {
     const path = await pickHtmlPath(docStore.current.name.replace(/\.\w+$/, "") + ".html");
     if (!path) return;
     const md = getMarkdown(editor);
@@ -329,7 +360,7 @@ async function main(): Promise<void> {
     await exportHtml(path, docStore.current.name, bodyHtml, css);
   });
 
-  assertEl("m-print").addEventListener("click", async () => {
+  bindMenu("m-print", async () => {
     // Render into a hidden iframe and print it, so the editor UI is excluded.
     const md = getMarkdown(editor);
     const bodyHtml = await renderMarkdown(md);
@@ -350,6 +381,10 @@ async function main(): Promise<void> {
       setTimeout(() => iframe.remove(), 1000);
     };
     document.body.appendChild(iframe);
+  });
+
+  bindMenu("m-search", () => {
+    search.open();
   });
 
   function trackRecent(path: string): void {
