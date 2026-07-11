@@ -165,16 +165,13 @@ export class SearchBar {
     const tester = this.buildTester(query);
     if (!tester) return results;
 
+    // 各テキストノード内で全ての一致を取得し、ドキュメント全体位置に変換。
     this.editor.state.doc.descendants((node, pos) => {
       if (!node.isText || !node.text) return false;
-      const text = node.text;
-      let index = 0;
-      while (index <= text.length) {
-        const m = tester(text, index);
-        if (!m) break;
-        if (m.end === m.start) break; // 空一致は無限ループ防止
+      const matches = tester(node.text);
+      if (!matches) return false;
+      for (const m of matches) {
         results.push({ from: pos + m.start, to: pos + m.end });
-        index = m.end;
       }
       return false;
     });
@@ -182,30 +179,46 @@ export class SearchBar {
   }
 
   /** クエリから一致判定関数を構築。正規表現エラー時は null。 */
-  private buildTester(query: string): ((text: string, from: number) => { start: number; end: number } | null) | null {
+  private buildTester(query: string): ((text: string) => { start: number; end: number }[] | null) | null {
     if (this.useRegex) {
       let re: RegExp;
       try {
+        // 検索全体で1つの正規表現をコンパイルし、テキストごとに全一致を取得。
         re = new RegExp(query, this.caseSensitive ? "g" : "gi");
       } catch {
         return null;
       }
-      return (text, from) => {
-        re.lastIndex = from;
-        const m = re.exec(text);
-        if (!m || m.index === undefined) return null;
-        return { start: m.index, end: m.index + m[0].length };
+      return (text) => {
+        re.lastIndex = 0;
+        const out: { start: number; end: number }[] = [];
+        let m: RegExpExecArray | null;
+        // グローバル正規表現でループし、空一致で停止して無限ループを防ぐ。
+        while ((m = re.exec(text)) !== null) {
+          if (m[0].length === 0) {
+            re.lastIndex++;
+            continue;
+          }
+          out.push({ start: m.index, end: m.index + m[0].length });
+        }
+        return out;
       };
     }
-    // 通常検索
-    const flags = this.caseSensitive ? "" : "i";
+    // 通常検索: メタ文字をエスケープして部分一致を全て返す。
+    const flags = this.caseSensitive ? "g" : "gi";
     const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const re = new RegExp(escaped, flags);
-    return (text, from) => {
-      const sub = text.slice(from);
-      const m = re.exec(sub);
-      if (!m || m.index === undefined) return null;
-      return { start: from + m.index, end: from + m.index + m[0].length };
+    return (text) => {
+      re.lastIndex = 0;
+      const out: { start: number; end: number }[] = [];
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(text)) !== null) {
+        if (m[0].length === 0) {
+          re.lastIndex++;
+          continue;
+        }
+        out.push({ start: m.index, end: m.index + m[0].length });
+      }
+      return out;
     };
   }
 
