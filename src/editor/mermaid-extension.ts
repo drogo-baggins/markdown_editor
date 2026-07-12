@@ -18,10 +18,37 @@ import {
 } from "@tiptap/core";
 import { Node as PmNode } from "@tiptap/pm/model";
 import CodeBlockLowlight from "@tiptap/extension-code-block-lowlight";
+import { MERMAID_TEMPLATES } from "./mermaid-templates";
+import { confirmDialog } from "../ui/confirm";
 
 type MermaidModule = typeof import("mermaid");
 let mermaidPromise: Promise<MermaidModule> | null = null;
 let renderSeq = 0;
+
+/** Mermaid のセキュリティレベル（Settings から設定される）。既定は strict。 */
+let mermaidSecurityLevel: "strict" | "loose" = "strict";
+
+/**
+ * Mermaid のセキュリティレベルを設定する。
+ * main.ts が Settings の変更時に呼び出す。
+ * "strict" は HTML ラベル・クリックハンドラを無効化し（安全）、
+ * "loose" はそれらを許可する（互換性用）。
+ */
+export function setMermaidSecurityLevel(level: "strict" | "loose"): void {
+  mermaidSecurityLevel = level;
+  // 既にロード済みの場合は即座に再初期化。
+  if (mermaidPromise) {
+    void refreshMermaidTheme();
+  }
+}
+
+/**
+ * 現在の Mermaid セキュリティレベルを取得する。
+ * modeManager 等の他モジュールから参照される。
+ */
+export function getMermaidSecurityLevel(): "strict" | "loose" {
+  return mermaidSecurityLevel;
+}
 
 /** mermaid ライブラリを遅延ロード（初回のみ）。 */
 function loadMermaid(): Promise<MermaidModule> {
@@ -31,7 +58,7 @@ function loadMermaid(): Promise<MermaidModule> {
       mermaid.initialize({
         startOnLoad: false,
         theme: currentMermaidTheme(),
-        securityLevel: "loose",
+        securityLevel: mermaidSecurityLevel,
       });
       return mod;
     });
@@ -43,14 +70,14 @@ function currentMermaidTheme(): "dark" | "default" {
   return document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "default";
 }
 
-/** テーマ切替後に mermaid を再初期化し、図がテーマに追従するようにする。 */
+/** テーマ・セキュリティレベル切替後に mermaid を再初期化し、図が追従するようにする。 */
 export async function refreshMermaidTheme(): Promise<void> {
   if (!mermaidPromise) return;
   const mod = await mermaidPromise;
   mod.default.initialize({
     startOnLoad: false,
     theme: currentMermaidTheme(),
-    securityLevel: "loose",
+    securityLevel: mermaidSecurityLevel,
   });
 }
 
@@ -181,6 +208,31 @@ class MermaidNodeView {
   }
 }
 
+/** ダイアログのリサイズ状態を sessionStorage に保存するキー。 */
+const MERMAID_DIALOG_SIZE_KEY = "mermaid-dialog-size";
+
+/** リサイズ後の寸法を sessionStorage から読み込む。 */
+function loadDialogSize(): { width: string; height: string } | null {
+  try {
+    const raw = sessionStorage.getItem(MERMAID_DIALOG_SIZE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { width?: string; height?: string };
+    if (parsed.width && parsed.height) return { width: parsed.width, height: parsed.height };
+  } catch {
+    // パース失敗時は無視。
+  }
+  return null;
+}
+
+/** リサイズ後の寸法を sessionStorage に保存する。 */
+function saveDialogSize(width: string, height: string): void {
+  try {
+    sessionStorage.setItem(MERMAID_DIALOG_SIZE_KEY, JSON.stringify({ width, height }));
+  } catch {
+    // 保存失敗時は無視。
+  }
+}
+
 /** Mermaid 編集モーダルを表示し、適用時にコールバックを呼ぶ。 */
 function showMermaidEditor(initialSource: string, onApply: (source: string) => void): void {
   let overlay = document.getElementById("mermaid-editor-overlay") as HTMLDivElement | null;
@@ -192,6 +244,13 @@ function showMermaidEditor(initialSource: string, onApply: (source: string) => v
 
   const dialog = document.createElement("div");
   dialog.className = "modal-dialog mermaid-editor-dialog";
+
+  // 前回のリサイズ寸法を復元。
+  const savedSize = loadDialogSize();
+  if (savedSize) {
+    dialog.style.width = savedSize.width;
+    dialog.style.height = savedSize.height;
+  }
 
   const header = document.createElement("div");
   header.className = "modal-header";
@@ -209,6 +268,59 @@ function showMermaidEditor(initialSource: string, onApply: (source: string) => v
   const hint = document.createElement("div");
   hint.className = "mermaid-modal-hint";
   hint.textContent = "入力後、「プレビュー更新」で図を確認できます。";
+
+  // --- テンプレート選択バー ---
+  const tplRow = document.createElement("div");
+  tplRow.className = "mermaid-template-row";
+
+  const tplSelect = document.createElement("select");
+  tplSelect.className = "mermaid-template-select";
+  const defaultOpt = document.createElement("option");
+  defaultOpt.value = "";
+  defaultOpt.textContent = "テンプレートを選択…";
+  tplSelect.appendChild(defaultOpt);
+  for (const tpl of MERMAID_TEMPLATES) {
+    const opt = document.createElement("option");
+    opt.value = tpl.label;
+    opt.textContent = tpl.label;
+    tplSelect.appendChild(opt);
+  }
+
+  const tplBtn = document.createElement("button");
+  tplBtn.type = "button";
+  tplBtn.className = "modal-btn";
+  tplBtn.textContent = "テンプレート適用";
+  tplBtn.disabled = true;
+
+  tplRow.append(tplSelect, tplBtn);
+
+  // テンプレート選択で適用ボタンを有効化
+  tplSelect.addEventListener("change", () => {
+    tplBtn.disabled = tplSelect.value === "";
+  });
+
+  // テンプレート適用処理
+  tplBtn.addEventListener("click", async () => {
+    const tpl = MERMAID_TEMPLATES.find((t) => t.label === tplSelect.value);
+    if (!tpl) return;
+
+    // 既存内容がある場合は上書き確認ダイアログを表示
+    const current = textarea.value.trim();
+    if (current) {
+      const ok = await confirmDialog(
+        "テキストエリアに既存の内容があります。テンプレートで上書きしますか？",
+        "テンプレートの適用",
+      );
+      if (!ok) return;
+    }
+
+    // テンプレートを反映し、プレビューを更新
+    textarea.value = tpl.source;
+    tplSelect.value = "";
+    tplBtn.disabled = true;
+    textarea.focus();
+    void renderPreview();
+  });
 
   const actions = document.createElement("div");
   actions.className = "modal-actions";
@@ -229,7 +341,7 @@ function showMermaidEditor(initialSource: string, onApply: (source: string) => v
   applyBtn.textContent = "適用";
 
   actions.append(renderBtn, cancelBtn, applyBtn);
-  dialog.append(header, preview, textarea, hint, actions);
+  dialog.append(header, preview, textarea, hint, tplRow, actions);
   overlay.append(dialog);
   document.body.append(overlay);
   overlay.hidden = false;
@@ -258,7 +370,7 @@ function showMermaidEditor(initialSource: string, onApply: (source: string) => v
 
   renderBtn.addEventListener("click", () => void renderPreview());
 
-  const close = () => {
+  let close = () => {
     if (renderTimer !== null) window.clearTimeout(renderTimer);
     overlay!.remove();
   };
@@ -268,9 +380,50 @@ function showMermaidEditor(initialSource: string, onApply: (source: string) => v
     onApply(textarea.value);
     close();
   });
-  overlay.addEventListener("click", (e) => {
-    if (e.target === overlay) close();
+
+  // --- オーバーレイ背景クリックで閉じる（リサイズとの競合を防止）---
+  // CSS resize のドラッグ操作中にマウスがオーバーレイ上に出ると、
+  // mouseup が click として判定されて誤って閉じてしまう問題を防ぐため、
+  // mousedown 位置から mouseup 位置までの移動距離が閾値以下の場合のみ
+  // クリックとみなして閉じる。
+  let mouseDownPos: { x: number; y: number } | null = null;
+  overlay.addEventListener("mousedown", (e) => {
+    if (e.target === overlay) {
+      mouseDownPos = { x: e.clientX, y: e.clientY };
+    } else {
+      mouseDownPos = null;
+    }
   });
+  overlay.addEventListener("mouseup", (e) => {
+    if (e.target !== overlay || !mouseDownPos) {
+      mouseDownPos = null;
+      return;
+    }
+    const dx = Math.abs(e.clientX - mouseDownPos.x);
+    const dy = Math.abs(e.clientY - mouseDownPos.y);
+    mouseDownPos = null;
+    // 移動距離が小さい（=本当のクリック）場合のみ閉じる。
+    // リサイズドラッグ（移動距離が大きい）の場合は閉じない。
+    if (dx < 5 && dy < 5) close();
+  });
+
+  // --- リサイズ後の寸法を保存 ---
+  // ResizeObserver でダイアログの寸法変化を監視し、sessionStorage に保存。
+  const resizeObserver = new ResizeObserver((entries) => {
+    for (const entry of entries) {
+      const { width, height } = entry.contentRect;
+      // 最初のサイズは無視しないため、常に保存。
+      saveDialogSize(`${Math.round(width)}px`, `${Math.round(height)}px`);
+    }
+  });
+  resizeObserver.observe(dialog);
+  // close 時に ResizeObserver を切断。
+  const originalClose = close;
+  close = () => {
+    resizeObserver.disconnect();
+    originalClose();
+  };
+
   textarea.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       e.preventDefault();

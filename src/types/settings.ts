@@ -11,6 +11,9 @@ export type EditorMode = "wysiwyg" | "source" | "preview" | "split";
 /** Color theme preference. `"system"` follows the OS setting. */
 export type Theme = "light" | "dark" | "system";
 
+/** Mermaid のセキュリティレベル。strict は安全、loose は HTML ラベル等を許可。 */
+export type MermaidSecurity = "strict" | "loose";
+
 /** Persistent application settings. */
 export interface Settings {
   theme: Theme;
@@ -20,6 +23,8 @@ export interface Settings {
   autosave_interval: number;
   spellcheck: boolean;
   show_line_numbers: boolean;
+  /** Mermaid ダイアグラムのセキュリティレベル（既定: strict）。 */
+  mermaid_security: MermaidSecurity;
   recent_files: string[];
 }
 

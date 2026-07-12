@@ -11,6 +11,7 @@
 
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
+import type { SearchMatch } from "../editor/search-highlight";
 
 interface Match {
   from: number;
@@ -132,6 +133,7 @@ export class SearchBar {
     this.bar.hidden = true;
     this.matches = [];
     this.current = -1;
+    this.updateHighlight();
     // 閉じるときだけ編集枠へフォーカスを戻す。
     this.editor.commands.focus();
   }
@@ -143,6 +145,7 @@ export class SearchBar {
       this.matches = [];
       this.current = -1;
       this.updateCount();
+      this.updateHighlight();
       return;
     }
     try {
@@ -152,11 +155,29 @@ export class SearchBar {
       this.matches = [];
       this.current = -1;
       this.updateCount();
+      this.updateHighlight();
       return;
     }
     this.current = this.matches.length > 0 ? 0 : -1;
     this.updateCount();
+    this.updateHighlight();
     if (this.current >= 0) this.selectMatch(this.current);
+  }
+
+  /**
+   * 一致ハイライトを更新する。
+   * SearchHighlight 拡張の storage 経由で ProseMirror Plugin に
+   * matches/current を渡し、Inline Decoration を再描画する。
+   */
+  private updateHighlight(): void {
+    // editor.storage は拡張ごとのプロパティを動的に持つため、型アサーションで取り出す。
+    const storage = (
+      this.editor.storage as unknown as Record<
+        string,
+        { setMatches?: (matches: SearchMatch[], current: number) => void }
+      >
+    ).searchHighlight;
+    storage?.setMatches?.(this.matches, this.current);
   }
 
   /** クエリに一致する位置を全て収集する。 */
@@ -166,14 +187,20 @@ export class SearchBar {
     if (!tester) return results;
 
     // 各テキストノード内で全ての一致を取得し、ドキュメント全体位置に変換。
+    // ※ ProseMirror の descendants はコールバックが false を返すと
+    //    そのノードの子へ降りない仕様。テキストノードは heading や
+    //    paragraph の子にあり、常に false を返すと到達できないため、
+    //    子ノードへ降りるよう true を返す。
     this.editor.state.doc.descendants((node, pos) => {
-      if (!node.isText || !node.text) return false;
-      const matches = tester(node.text);
-      if (!matches) return false;
-      for (const m of matches) {
-        results.push({ from: pos + m.start, to: pos + m.end });
+      if (node.isText && node.text) {
+        const matches = tester(node.text);
+        if (matches) {
+          for (const m of matches) {
+            results.push({ from: pos + m.start, to: pos + m.end });
+          }
+        }
       }
-      return false;
+      return true;
     });
     return results;
   }
@@ -227,6 +254,7 @@ export class SearchBar {
     this.current = (index + this.matches.length) % this.matches.length;
     this.selectMatch(this.current);
     this.updateCount();
+    this.updateHighlight();
   }
 
   /** 一致を選択ハイライトし、スクロールする。フォーカスは移動しない。 */
@@ -238,6 +266,37 @@ export class SearchBar {
     // フォーカスを移さず、スクロールだけ行う。
     tr.scrollIntoView();
     this.editor.view.dispatch(tr);
+    // ProseMirror の scrollIntoView は編集要素自身がスクロールコンテナである
+    // ことを前提とするが、本アプリでは親の .pane がスクロールコンテナ。
+    // そのため DOM レベルで一致位置を .pane の表示領域内に収める。
+    this.scrollMatchIntoPane(m);
+  }
+
+  /**
+   * 一致位置をスクロールコンテナ（.pane）の表示領域内にスクロールする。
+   * ProseMirror 標準の scrollIntoView は編集要素自身がスクロール可能な場合に
+   * しか機能しないため、ここで個別に対応する。
+   */
+  private scrollMatchIntoPane(m: Match): void {
+    const view = this.editor.view;
+    const pane = view.dom.closest(".pane") as HTMLElement | null;
+    if (!pane) return;
+    try {
+      const start = view.coordsAtPos(m.from);
+      const end = view.coordsAtPos(m.to);
+      const paneRect = pane.getBoundingClientRect();
+      const matchTop = Math.min(start.top, end.top);
+      const matchBottom = Math.max(start.bottom, end.bottom);
+      // 一致が表示領域より上にある場合: 上端に揃える。
+      if (matchTop < paneRect.top) {
+        pane.scrollTop -= paneRect.top - matchTop + 24;
+      } else if (matchBottom > paneRect.bottom) {
+        // 一致が表示領域より下にある場合: 下端に揃える。
+        pane.scrollTop += matchBottom - paneRect.bottom + 24;
+      }
+    } catch {
+      // 位置取得失敗時は無視（フォーカスしていないと稀に失敗する）。
+    }
   }
 
   private updateCount(): void {

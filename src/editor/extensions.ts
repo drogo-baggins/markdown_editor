@@ -20,6 +20,8 @@ import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import Mathematics from "@tiptap/extension-mathematics";
 import { MermaidCodeBlock } from "./mermaid-extension";
+import { SearchHighlight } from "./search-highlight";
+import { TablePasteExtension } from "./table-paste-extension";
 import { Markdown } from "tiptap-markdown";
 import { createLowlight, common } from "lowlight";
 import type { AnyExtension } from "@tiptap/core";
@@ -56,6 +58,10 @@ export function buildExtensions(): AnyExtension[] {
     // MermaidCodeBlock = CodeBlockLowlight + a mermaid NodeView; same node name.
     MermaidCodeBlock.configure({ lowlight }),
     Mathematics.configure({ katexOptions: { throwOnError: false } }),
+    // 検索一致ハイライト（SearchBar から storage 経由で操作）。
+    SearchHighlight,
+    // TSV（Excel等）ペーストを表ノードに自動変換する。
+    TablePasteExtension,
     Markdown.configure({
       html: true,
       tightLists: true,

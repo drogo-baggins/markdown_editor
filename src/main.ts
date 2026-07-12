@@ -13,18 +13,19 @@ import hljsLightUrl from "highlight.js/styles/github.css?url";
 import hljsDarkUrl from "highlight.js/styles/github-dark.css?url";
 import { Editor } from "@tiptap/core";
 import { createEditor, getMarkdown, setMarkdown } from "./editor/createEditor";
-import { refreshMermaidTheme } from "./editor/mermaid-extension";
+import { refreshMermaidTheme, setMermaidSecurityLevel } from "./editor/mermaid-extension";
 import { buildToolbar } from "./toolbar/toolbar";
 import { TableToolbar } from "./toolbar/tableToolbar";
 import { Outline } from "./ui/outline";
 import { SearchBar } from "./ui/search";
 import { SettingsDialog } from "./ui/settings";
 import { confirmDialog } from "./ui/confirm";
+import { showAboutDialog } from "./ui/about";
 import { TableContextMenu } from "./ui/table-context";
 import { ModeManager } from "./modes/modeManager";
 import { DocStore } from "./io/docStore";
 import { loadSettings, saveSettings, renderMarkdown, exportHtml, pickHtmlPath } from "./ipc";
-import type { EditorMode, Settings, Theme } from "./types/settings";
+import type { EditorMode, Settings, Theme, MermaidSecurity } from "./types/settings";
 
 const WELCOME_MD = `# Welcome to Markdown Editor
 
@@ -162,9 +163,12 @@ async function main(): Promise<void> {
     autosave_interval: 1500,
     spellcheck: false,
     show_line_numbers: true,
+    mermaid_security: "strict" as MermaidSecurity,
     recent_files: [],
   };
   applyTheme(settings.theme);
+  // Mermaid のセキュリティレベルを設定に反映。
+  setMermaidSecurityLevel(settings.mermaid_security);
 
   // Build editor + supporting controllers.
   const editor: Editor = createEditor(wysiwygPane, WELCOME_MD);
@@ -267,13 +271,19 @@ async function main(): Promise<void> {
       applyTheme(theme);
     },
     onSave: (next) => {
+      const prevMermaidSec = settings.mermaid_security;
       Object.assign(settings, next);
       applyTheme(settings.theme);
       applyEditorPrefs(editor, settings);
+      // Mermaid セキュリティレベルが変更された場合は反映。
+      if (settings.mermaid_security !== prevMermaidSec) {
+        setMermaidSecurityLevel(settings.mermaid_security);
+      }
       void saveSettings(settings);
     },
   });
   assertEl("m-settings").addEventListener("click", () => settingsDialog.open(settings));
+  assertEl("m-about").addEventListener("click", () => showAboutDialog());
 
   // ---- Recent files dropdown ----
   const recentMenu = buildDropdown(assertEl("m-recent"));

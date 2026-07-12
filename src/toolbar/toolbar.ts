@@ -9,6 +9,7 @@
 
 import type { Editor } from "@tiptap/core";
 import { promptDialog } from "../ui/confirm";
+import { attachTableGridHover } from "../ui/table-grid-popup";
 
 interface ButtonSpec {
   /** Stable key used for the element id and icon title. */
@@ -106,7 +107,13 @@ const INSERT_BUTTONS: ButtonSpec[] = [
     },
   },
   { key: "hr", label: "Horizontal rule", icon: "―", run: (e) => e.chain().focus().setHorizontalRule().run() },
-  { key: "table", label: "Insert table", icon: "▦", run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+  {
+    key: "table",
+    label: "表を挿入",
+    icon: "▦",
+    // クリック時は3x3を即挿入。ホバー時はグリッドポップアップでサイズ選択可能。
+    run: (e) => e.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+  },
 ];
 
 function renderButton(spec: ButtonSpec, editor: Editor): HTMLButtonElement {
@@ -132,7 +139,14 @@ export function buildToolbar(container: HTMLElement, editor: Editor): () => void
   container.appendChild(separator());
   for (const spec of BLOCK_BUTTONS) container.appendChild(renderButton(spec, editor));
   container.appendChild(separator());
-  for (const spec of INSERT_BUTTONS) container.appendChild(renderButton(spec, editor));
+  for (const spec of INSERT_BUTTONS) {
+    const btn = renderButton(spec, editor);
+    // 表ボタンはグリッドポップアップ（サイズ選択）をホバーで表示する。
+    if (spec.key === "table") {
+      attachTableGridHover(editor, btn);
+    }
+    container.appendChild(btn);
+  }
 
   const allButtons: ButtonSpec[] = [...BUTTONS, ...BLOCK_BUTTONS, ...INSERT_BUTTONS];
   const select = container.querySelector<HTMLSelectElement>(".tb-select")!;

@@ -6,7 +6,7 @@
  * to the Rust backend. Closing with the ✕ or Escape discards pending changes.
  */
 
-import type { Settings, Theme, EditorMode } from "../types/settings";
+import type { Settings, Theme, EditorMode, MermaidSecurity } from "../types/settings";
 
 export interface SettingsCallbacks {
   /** Called when the user applies new settings. */
@@ -88,6 +88,12 @@ export class SettingsDialog {
 
     this.dialog.appendChild(this.field("Show line numbers (source)", this.toggle(
       d.show_line_numbers, (v) => { d.show_line_numbers = v; },
+    )));
+
+    this.dialog.appendChild(this.field("Mermaid security level", this.select(
+      [["strict", "Strict (recommended)"], ["loose", "Loose (allow HTML)"]] as [string, string][],
+      d.mermaid_security,
+      (v) => { d.mermaid_security = v as MermaidSecurity; },
     )));
 
     // Action buttons

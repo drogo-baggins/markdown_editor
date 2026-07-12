@@ -32,5 +32,9 @@ Thumbs.db
 ehthumbs.db
 
 # Agent tooling (local only)
+AGENTS.md
 .zcode/
+
+# Test artifacts
+test-results/
 

@@ -7,6 +7,7 @@
  */
 
 import type { Editor } from "@tiptap/core";
+import { copyTableAsTSV, copyTableAsMarkdown } from "./table-clipboard";
 
 interface MenuItem {
   label: string;
@@ -28,6 +29,10 @@ const ITEMS: MenuItem[] = [
   { label: "sep", run: () => {}, separator: true },
   { label: "行を削除", run: (e) => e.chain().focus().deleteRow().run(), danger: true },
   { label: "列を削除", run: (e) => e.chain().focus().deleteColumn().run(), danger: true },
+  { label: "sep", run: () => {}, separator: true },
+  { label: "📋 Excel形式でコピー（TSV）", run: (e) => { void copyTableAsTSV(e); } },
+  { label: "📝 Markdown形式でコピー", run: (e) => { void copyTableAsMarkdown(e); } },
+  { label: "sep", run: () => {}, separator: true },
   { label: "セルを結合", run: (e) => e.chain().focus().mergeCells().run() },
   { label: "セルを分割", run: (e) => e.chain().focus().splitCell().run() },
   { label: "sep", run: () => {}, separator: true },
@@ -51,6 +56,8 @@ export class TableContextMenu {
     editor.view.dom.addEventListener("contextmenu", (e) => {
       if (this.editor.isActive("table")) {
         e.preventDefault();
+        // document の contextmenu リスナーで即座に hide() されるのを防ぐ。
+        e.stopPropagation();
         this.show(e.clientX, e.clientY);
       }
     });

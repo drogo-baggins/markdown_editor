@@ -17,6 +17,7 @@ import type { Editor } from "@tiptap/core";
 import type { EditorMode } from "../types/settings";
 import { getMarkdown, setMarkdown } from "../editor/createEditor";
 import { renderMarkdown } from "../ipc";
+import { getMermaidSecurityLevel } from "../editor/mermaid-extension";
 
 interface ModeElements {
   /** Container that holds every pane; toggles a `.split` class for layout. */
@@ -89,7 +90,7 @@ export class ModeManager {
       startOnLoad: false,
       theme:
         document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "default",
-      securityLevel: "loose",
+      securityLevel: getMermaidSecurityLevel(),
     });
     for (const code of blocks) {
       const pre = code.parentElement as HTMLPreElement | null;

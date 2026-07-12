@@ -34,6 +34,10 @@ pub struct Settings {
     /// Show line numbers in source mode.
     #[serde(default = "default_show_line_numbers")]
     pub show_line_numbers: bool,
+    /// Mermaid セキュリティレベル: "strict"（安全・既定）または "loose"。
+    /// strict は HTML ラベル・クリックハンドラを無効化し、loose は許可する。
+    #[serde(default = "default_mermaid_security")]
+    pub mermaid_security: String,
     /// Recently opened file paths (most recent first).
     #[serde(default)]
     pub recent_files: Vec<String>,
@@ -57,6 +61,9 @@ fn default_autosave_interval() -> u64 {
 fn default_show_line_numbers() -> bool {
     true
 }
+fn default_mermaid_security() -> String {
+    "strict".to_string()
+}
 
 impl Default for Settings {
     fn default() -> Self {
@@ -68,6 +75,7 @@ impl Default for Settings {
             autosave_interval: default_autosave_interval(),
             spellcheck: false,
             show_line_numbers: default_show_line_numbers(),
+            mermaid_security: default_mermaid_security(),
             recent_files: Vec::new(),
         }
     }
