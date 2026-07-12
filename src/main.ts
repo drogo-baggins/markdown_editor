@@ -22,6 +22,12 @@ import { SettingsDialog } from "./ui/settings";
 import { confirmDialog } from "./ui/confirm";
 import { showAboutDialog } from "./ui/about";
 import { TableContextMenu } from "./ui/table-context";
+import { FrontmatterPanel } from "./ui/frontmatter-panel";
+import {
+  extractFrontmatter,
+  parseFrontmatterYaml,
+  buildFrontmatterBlock,
+} from "./editor/frontmatter";
 import { ModeManager } from "./modes/modeManager";
 import { DocStore } from "./io/docStore";
 import { loadSettings, saveSettings, renderMarkdown, exportHtml, pickHtmlPath } from "./ipc";
@@ -172,6 +178,12 @@ async function main(): Promise<void> {
 
   // Build editor + supporting controllers.
   const editor: Editor = createEditor(wysiwygPane, WELCOME_MD);
+
+  // フロントマターパネルを作成し、編集枠の最上部に挿入。
+  // onChange の設定は docStore/modes/currentMode の宣言後に行う。
+  const frontmatterPanel = new FrontmatterPanel();
+  wysiwygPane.insertBefore(frontmatterPanel.element, wysiwygPane.firstChild);
+
   const docStore = new DocStore();
   const modes = new ModeManager(editor, {
     workspace,
@@ -183,6 +195,27 @@ async function main(): Promise<void> {
   });
 
   const refreshToolbar = buildToolbar(toolbarEl, editor);
+
+  // フロントマターパネルの表示切替トグルボタンをツールバーに追加。
+  const fmToggleBtn = document.createElement("button");
+  fmToggleBtn.type = "button";
+  fmToggleBtn.className = "tb-btn";
+  fmToggleBtn.title = "フロントマター パネルの表示/非表示";
+  fmToggleBtn.textContent = "{ }";
+  fmToggleBtn.tabIndex = -1;
+  fmToggleBtn.addEventListener("click", () => {
+    if (frontmatterPanel.isVisible) {
+      frontmatterPanel.hide();
+    } else {
+      // パネルを表示する（エントリの有無に関係なく表示のみ行う）。
+      // エントリの追加はユーザーが「+ フィールドを追加」ボタンで行う。
+      frontmatterPanel.show();
+    }
+    // トグルボタンのアクティブ状態を更新。
+    fmToggleBtn.classList.toggle("is-active", frontmatterPanel.isVisible);
+  });
+  toolbarEl.appendChild(fmToggleBtn);
+
   const tableToolbar = new TableToolbar(editor);
   // 表の右クリックメニュー（内部でイベントリスナを登録するため保持する）。
   const tableContext = new TableContextMenu(editor);
@@ -228,15 +261,51 @@ async function main(): Promise<void> {
 
   // ---- Mode switching ----
   let currentMode: EditorMode = settings.mode;
+
+  // フロントマターパネルの変更ハンドラを設定（docStore/modes/currentMode 宣言後）。
+  frontmatterPanel.onChange = () => {
+    docStore.markDirty();
+    if (currentMode === "split") modes.refreshPreview();
+  };
+
   const modeTabs = document.querySelectorAll<HTMLButtonElement>(".mode-tab");
 
   async function switchMode(mode: EditorMode): Promise<void> {
+    // source モードから切り替える際、テキストエリアの内容から
+    // フロントマターを抽出してパネルに反映する。
+    if (currentMode === "source" && mode !== "source") {
+      const fullMd = sourceArea.value;
+      const { has, yaml, body } = extractFrontmatter(fullMd);
+      if (has) {
+        // フロントマターをパネルに設定し、本文のみをテキストエリアに戻す。
+        // これにより modes.setMode が本文のみをエディタに読み込む。
+        sourceArea.value = body;
+        frontmatterPanel.setEntries(parseFrontmatterYaml(yaml), true);
+      } else {
+        // フロントマターがない場合はエントリを空にする。
+        // パネルの表示状態は維持（トグルと連動）。
+        frontmatterPanel.setEntries([], frontmatterPanel.isVisible);
+      }
+    }
+
+    // source モードへ切り替える際のフロントマター結合は、
+    // 下の setMode 呼び出し後の処理で行う。
+
     currentMode = mode;
     modeTabs.forEach((tab) =>
       tab.classList.toggle("is-active", tab.dataset.mode === mode),
     );
     workspace.classList.toggle("split", mode === "split");
     await modes.setMode(mode);
+
+    // source モードへの切り替え後、テキストエリアの先頭にフロントマターを付加。
+    if (mode === "source") {
+      const fmBlock = buildFrontmatterBlock(frontmatterPanel.getEntries());
+      if (fmBlock) {
+        sourceArea.value = fmBlock + sourceArea.value;
+      }
+    }
+
     settings.mode = mode;
     void saveSettings(settings);
   }
@@ -297,11 +366,43 @@ async function main(): Promise<void> {
     recentMenu.toggle(items);
   });
 
+  /**
+   * Markdownテキストを読み込み、フロントマターをパネルに、本文をエディタに設定する。
+   * パネルの表示/非表示はユーザーがトグルボタンで制御するため、
+   * フロントマターがない場合でもパネルを強制的に隠さない。
+   */
+  function loadMarkdownWithFrontmatter(md: string): void {
+    const { has, yaml, body } = extractFrontmatter(md);
+    if (has) {
+      const entries = parseFrontmatterYaml(yaml);
+      // パネルが既に表示中なら表示を維持、非表示なら表示する。
+      frontmatterPanel.setEntries(entries, true);
+    } else {
+      // フロントマターがない場合はエントリを空にする。
+      // パネルの表示状態は現在のまま維持（トグルと連動）。
+      frontmatterPanel.setEntries([], frontmatterPanel.isVisible);
+    }
+    setMarkdown(editor, body);
+    updateCounts();
+    // トグルボタンのアクティブ状態をパネルの表示状態に同期。
+    fmToggleBtn.classList.toggle("is-active", frontmatterPanel.isVisible);
+  }
+
+  /**
+   * エディタの本文Markdownとパネルのフロントマターを結合して返す。
+   * 保存・エクスポート・印刷時に使用する。
+   */
+  function getFullMarkdown(): string {
+    const bodyMd = getMarkdown(editor);
+    const entries = frontmatterPanel.getEntries();
+    const fmBlock = buildFrontmatterBlock(entries);
+    return fmBlock + bodyMd;
+  }
+
   async function openFromPath(path: string): Promise<void> {
     try {
       const contents = await docStore.openPath(path);
-      setMarkdown(editor, contents);
-      updateCounts();
+      loadMarkdownWithFrontmatter(contents);
       trackRecent(path);
     } catch (err) {
       window.alert(`Failed to open ${path}: ${err}`);
@@ -324,6 +425,9 @@ async function main(): Promise<void> {
   bindMenu("m-new", async () => {
     if (!(await confirmDiscardIfDirty())) return;
     setMarkdown(editor, "");
+    // 新規ドキュメントではエントリを空にする。
+    // パネルの表示状態は維持（トグルと連動）。
+    frontmatterPanel.setEntries([], frontmatterPanel.isVisible);
     docStore.reset();
     updateCounts();
   });
@@ -333,8 +437,7 @@ async function main(): Promise<void> {
     try {
       const contents = await docStore.open();
       if (contents !== null) {
-        setMarkdown(editor, contents);
-        updateCounts();
+        loadMarkdownWithFrontmatter(contents);
         // Track recently opened files.
         if (docStore.current.path) {
           trackRecent(docStore.current.path);
@@ -347,7 +450,7 @@ async function main(): Promise<void> {
 
   bindMenu("m-save", async () => {
     try {
-      await docStore.save(getMarkdown(editor));
+      await docStore.save(getFullMarkdown());
     } catch (err) {
       await notifyError(`保存できませんでした: ${err}`);
     }
@@ -355,7 +458,7 @@ async function main(): Promise<void> {
 
   bindMenu("m-saveas", async () => {
     try {
-      await docStore.saveAs(getMarkdown(editor));
+      await docStore.saveAs(getFullMarkdown());
     } catch (err) {
       await notifyError(`保存できませんでした: ${err}`);
     }
@@ -364,7 +467,7 @@ async function main(): Promise<void> {
   bindMenu("m-export-html", async () => {
     const path = await pickHtmlPath(docStore.current.name.replace(/\.\w+$/, "") + ".html");
     if (!path) return;
-    const md = getMarkdown(editor);
+    const md = getFullMarkdown();
     const bodyHtml = await renderMarkdown(md);
     const css = await fetchPreviewCss();
     await exportHtml(path, docStore.current.name, bodyHtml, css);
@@ -372,7 +475,7 @@ async function main(): Promise<void> {
 
   bindMenu("m-print", async () => {
     // Render into a hidden iframe and print it, so the editor UI is excluded.
-    const md = getMarkdown(editor);
+    const md = getFullMarkdown();
     const bodyHtml = await renderMarkdown(md);
     const css = await fetchPreviewCss();
     const iframe = document.createElement("iframe");
@@ -411,9 +514,9 @@ async function main(): Promise<void> {
     if (key === "s") {
       e.preventDefault();
       if (e.shiftKey) {
-        void docStore.saveAs(getMarkdown(editor));
+        void docStore.saveAs(getFullMarkdown());
       } else {
-        void docStore.save(getMarkdown(editor));
+        void docStore.save(getFullMarkdown());
       }
     } else if (key === "o") {
       e.preventDefault();
@@ -433,7 +536,7 @@ async function main(): Promise<void> {
     if (!settings.autosave || !docStore.current.path) return;
     if (autosaveTimer) window.clearTimeout(autosaveTimer);
     autosaveTimer = window.setTimeout(() => {
-      void docStore.save(getMarkdown(editor)).catch(() => {
+      void docStore.save(getFullMarkdown()).catch(() => {
         /* silent autosave failure */
       });
     }, settings.autosave_interval);

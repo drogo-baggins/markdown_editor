@@ -38,6 +38,10 @@ fn default_options() -> Options<'static> {
             inline_footnotes: true,
             header_id_prefix: Some(String::new()),
             math_dollars: true,
+            // YAMLフロントマターを認識し、HTML出力から除外する。
+            // プレビュー・エクスポート・印刷でフロントマターが
+            // 表示されないようにする。
+            front_matter_delimiter: Some("---".to_owned()),
             ..Default::default()
         },
         parse: Parse {

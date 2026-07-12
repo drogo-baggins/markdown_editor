@@ -1330,3 +1330,133 @@ html[data-theme="dark"] .ProseMirror .hljs-name {
   color: var(--text-muted);
   margin-bottom: 12px;
 }
+
+/* ---------- フロントマター プロパティパネル ---------- */
+
+.frontmatter-panel {
+  background: var(--bg-soft);
+  border-bottom: 2px solid var(--border);
+  padding: 8px 48px;
+  font-size: 13px;
+}
+
+.frontmatter-panel[hidden] {
+  display: none;
+}
+
+.frontmatter-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.frontmatter-title {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+.frontmatter-toggle {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 14px;
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+
+.frontmatter-toggle:hover {
+  background: var(--border);
+  color: var(--text);
+}
+
+.frontmatter-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.frontmatter-body[hidden] {
+  display: none;
+}
+
+.frontmatter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.frontmatter-key {
+  width: 140px;
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  font-family: var(--font-mono);
+}
+
+.frontmatter-key:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.frontmatter-colon {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.frontmatter-value {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.frontmatter-value:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.frontmatter-delete-btn {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 13px;
+  border-radius: 3px;
+}
+
+.frontmatter-delete-btn:hover {
+  background: #f8d7da;
+  color: #dc3545;
+}
+
+.frontmatter-add-btn {
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 4px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-soft);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.frontmatter-add-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
