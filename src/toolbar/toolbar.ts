@@ -123,6 +123,7 @@ function renderButton(spec: ButtonSpec, editor: Editor): HTMLButtonElement {
   btn.title = spec.label;
   btn.textContent = spec.icon;
   btn.dataset.key = spec.key;
+  btn.tabIndex = -1; // Tabキーでツールバーにフォーカスが移らないようにする
   btn.addEventListener("click", () => {
     void Promise.resolve(spec.run(editor));
   });

@@ -22,6 +22,7 @@ import Mathematics from "@tiptap/extension-mathematics";
 import { MermaidCodeBlock } from "./mermaid-extension";
 import { SearchHighlight } from "./search-highlight";
 import { TablePasteExtension } from "./table-paste-extension";
+import { TabKeyExtension } from "./tab-key-extension";
 import { Markdown } from "tiptap-markdown";
 import { createLowlight, common } from "lowlight";
 import type { AnyExtension } from "@tiptap/core";
@@ -62,6 +63,8 @@ export function buildExtensions(): AnyExtension[] {
     SearchHighlight,
     // TSV（Excel等）ペーストを表ノードに自動変換する。
     TablePasteExtension,
+    // コンテキスト対応 Tab/Shift-Tab 処理。
+    TabKeyExtension,
     Markdown.configure({
       html: true,
       tightLists: true,
